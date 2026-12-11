@@ -1,4 +1,4 @@
-const CACHE = 'tomame-df-v1';
+const CACHE = 'tomame-df-v2';
 const ASSETS = [
   './',
   './index.html',
@@ -28,6 +28,23 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
+  // Network-first for HTML/navigation so phone gets v2+ updates immediately when online, offline fallback to cache
+  const isNav = req.mode === 'navigate' || url.pathname.endsWith('/') || url.pathname.endsWith('/index.html');
+  if (isNav) {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE).then((cache) => cache.put(req, copy));
+          }
+          return res;
+        })
+        .catch(() => caches.match(req, { ignoreSearch: true }).then((c) => c || caches.match('./index.html') || caches.match('./')))
+    );
+    return;
+  }
+
   event.respondWith(
     caches.match(req, { ignoreSearch: true }).then((cached) => {
       if (cached) return cached;
@@ -39,12 +56,7 @@ self.addEventListener('fetch', (event) => {
           }
           return res;
         })
-        .catch(() => {
-          if (req.mode === 'navigate') {
-            return caches.match('./index.html').then((fallback) => fallback || caches.match('./'));
-          }
-          return new Response('', { status: 503, statusText: 'Offline' });
-        });
+        .catch(() => new Response('', { status: 503, statusText: 'Offline' }));
     })
   );
 });
